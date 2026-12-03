@@ -79,7 +79,7 @@ def show_masks(image, masks, scores, point_coords=None, box_coords=None, input_l
         plt.axis('off')
         plt.show()
 
-image = Image.open('images/truck.jpg')
+image = Image.open('notebooks\\images\\truck.jpg')
 image = np.array(image.convert("RGB"))
 
 plt.figure(figsize=(10, 10))
