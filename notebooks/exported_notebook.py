@@ -227,7 +227,7 @@ image1_boxes = np.array([
     [1240, 675, 1400, 750],
 ])
 
-image2 = Image.open('images/groceries.jpg')
+image2 = Image.open('notebooks/images/groceries.jpg')
 image2 = np.array(image2.convert("RGB"))
 image2_boxes = np.array([
     [450, 170, 520, 350],
