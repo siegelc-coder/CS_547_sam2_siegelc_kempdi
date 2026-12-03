@@ -1,5 +1,6 @@
 """Convert image/mask datasets into SAM 2's DAVIS-style PNG training layout."""
-
+import fiftyone
+import fiftyone.zoo
 import argparse
 import csv
 from dataclasses import dataclass
@@ -20,6 +21,12 @@ class ManifestRow:
     mask: Path
     object_id: Optional[str]
     mask_value: Optional[int]
+
+
+def main():
+    testing_dataset = fiftyone.zoo.load_zoo_dataset("coco-2014", split="test", max_samples=50, shuffle=True)
+    
+    output = fiftyone.launch_app(testing_dataset)
 
 if __name__ == "__main__":
     main()
