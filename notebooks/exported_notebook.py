@@ -92,6 +92,7 @@ plt.show()
 # First, load the SAM 2 model and predictor. Change the path below to point to the SAM 2 checkpoint. Running on CUDA and using the default model are recommended for best results.
 
 from sam2.build_sam import build_sam2
+from sam2.automatic_mask_generator import SAM2AutomaticMaskGenerator
 from sam2.sam2_image_predictor import SAM2ImagePredictor
 
 sam2_checkpoint = "checkpoints/sam2.1_hiera_tiny.pt"
@@ -256,6 +257,8 @@ for image, boxes, masks in zip(img_batch, boxes_batch, masks_batch):
         show_mask(mask.squeeze(0), plt.gca(), random_color=True)
     for box in boxes:
         show_box(box, plt.gca())
+    plt.axis('off')
+    plt.show()
 
 # Similarly, we can have a batch of point prompts defined over a batch of images
 
@@ -289,5 +292,22 @@ for image, points, labels, masks in zip(img_batch, pts_batch, labels_batch, best
     for mask in masks:
         show_mask(mask, plt.gca(), random_color=True)
     show_points(points, labels, plt.gca())
+    plt.axis('off')
+    plt.show()
+
+# Generate automatic masks for the cars image.
+cars_image = Image.open('notebooks/images/cars.jpg')
+cars_image = np.array(cars_image.convert("RGB"))
+mask_generator = SAM2AutomaticMaskGenerator(sam2_model)
+cars_masks = mask_generator.generate(cars_image)
+
+plt.figure(figsize=(20, 20))
+plt.imshow(cars_image)
+overlay = np.zeros((*cars_image.shape[:2], 4), dtype=np.float32)
+for mask in sorted(cars_masks, key=lambda item: item["area"], reverse=True):
+    overlay[mask["segmentation"]] = np.append(np.random.random(3), 0.5)
+plt.imshow(overlay)
+plt.axis('off')
+plt.show()
 
 
