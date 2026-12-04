@@ -1,7 +1,5 @@
 """Convert image/mask datasets into SAM 2's DAVIS-style PNG training layout."""
-import fiftyone
-import fiftyone.zoo
-import datasets
+
 
 import argparse
 import csv
@@ -26,12 +24,8 @@ class ManifestRow:
 
 
 def main():
-    coco_dataset = fiftyone.zoo.load_zoo_dataset("coco-2014", split="test", max_samples=50, shuffle=True)
-    
-    lvis_datset = datasets.load_dataset("winvoker/lvis", split="test", trust_remote_code=True)
     
     
-    #output = fiftyone.launch_app(testing_dataset)
 
 if __name__ == "__main__":
     main()
