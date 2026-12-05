@@ -87,6 +87,41 @@ class PrepareDatasetTests(unittest.TestCase):
         )
         self.assertIn("12", (output / "train" / "frame_map.csv").read_text(encoding="utf-8"))
 
-   
+    def test_converts_per_object_binary_masks_consistently_across_frames(self):
+        for frame in (0, 1):
+            self._write_image(f"frame_{frame}.png")
+        self._write_mask("object_a_0.png", [[1, 0, 0, 0]] * 3)
+        self._write_mask("object_b_0.png", [[0, 1, 0, 0]] * 3)
+        self._write_mask("object_a_1.png", [[0, 0, 1, 0]] * 3)
+        self._write_mask("object_b_1.png", [[0, 0, 0, 1]] * 3)
+        manifest = self._write_manifest(
+            [
+                {
+                    "image": f"frame_{frame}.png",
+                    "mask": f"object_{obj}_{frame}.png",
+                    "split": "val",
+                    "sequence": "clip",
+                    "frame": str(frame),
+                    "object_id": obj,
+                }
+                for frame in (0, 1)
+                for obj in ("a", "b")
+            ]
+        )
+
+        output = self.root / "converted"
+        convert_dataset(manifest, output)
+
+        first = np.asarray(
+            Image.open(output / "val" / "Annotations" / "clip" / "00000.png")
+        )
+        second = np.asarray(
+            Image.open(output / "val" / "Annotations" / "clip" / "00001.png")
+        )
+        self.assertEqual(first[0, 0], second[0, 2])
+        self.assertEqual(first[0, 1], second[0, 3])
+        self.assertNotEqual(first[0, 0], first[0, 1])
+
+
 if __name__ == "__main__":
     unittest.main()
