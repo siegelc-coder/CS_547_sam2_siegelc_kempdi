@@ -1,15 +1,33 @@
-from sam2.build_sam import build_sam2
-from training.trainer import Trainer
+"""Run the CS 547 SAM 2 box-prompt experiments."""
+
+import argparse
+import csv
+from pathlib import Path
+
+import numpy as np
 import torch
 
-sam2_checkpoint = "checkpoints/sam2.1_hiera_large.pt"
-model_cfg = "configs/sam2.1/sam2.1_hiera_l.yaml"
+from kempdi_siegelc_dataset_loader import (
+    load_experiment_dataset,
+    load_external_masks,
+)
 
-device = torch.accelerator.current_accelerator().type if torch.accelerator.is_available() else "cpu"
-sam2 = build_sam2(model_cfg, sam2_checkpoint, device=device, apply_postprocessing=False)
+try:
+    from tools.test_sam import _preflight_masks, run_dataset_experiment
+except ModuleNotFoundError:
+    from test_sam import _preflight_masks, run_dataset_experiment
 
 
-#Trainer only accepts hydra packaged config files. Hydra docs: https://hydra.cc/docs/intro/
-#Allegedly Mose has a demo that shows how to use the trainer but I have been unsuccessful in finding it. Link: https://mose.video/#portfolio
+def device_helper():
+    if torch.cuda.is_available():
+        if not torch.cuda.is_bf16_supported():
+            raise RuntimeError(
+                "CUDA is available, but this GPU does not support bfloat16 autocast"
+            )
+        return torch.device("cuda")
+    if torch.backends.mps.is_available():
+        return torch.device("mps")
+    return torch.device("cpu")
 
-experimental_trainer = Trainer(model=sam2, accelerator=device)
+if __name__ == "__main__":
+    main()
