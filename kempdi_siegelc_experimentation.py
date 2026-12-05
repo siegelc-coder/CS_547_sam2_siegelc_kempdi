@@ -29,5 +29,11 @@ def device_helper():
         return torch.device("mps")
     return torch.device("cpu")
 
+
+def dataset_helper(dataset_name: str, max_samples=None):
+    """Load a local FiftyOne dataset or a dataset from its Hub identifier."""
+    return load_experiment_dataset(dataset_name, max_samples)
+
+
 if __name__ == "__main__":
     main()
