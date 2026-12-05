@@ -145,5 +145,202 @@ def _load_fiftyone_dataset(name: str, max_samples: Optional[int]):
         return dataset.limit(max_samples) if max_samples is not None else dataset
     return load_from_hub(name, max_samples=max_samples, persistent=False)
 
+
+def _preflight_masks(dataset, label_field: str, mask_manifest) -> int:
+    instance_count = 0
+    missing = []
+    for sample in dataset.iter_samples(progress=False):
+        for index, detection in enumerate(_get_detections(sample, label_field)):
+            instance_count += 1
+            if detection.mask is None and (sample.id, index) not in mask_manifest:
+                missing.append((sample.id, index))
+    if missing:
+        examples = ", ".join(
+            f"({sample_id}, {index})" for sample_id, index in missing[:5]
+        )
+        raise ValueError(
+            f"{len(missing)} detections have no per-object ground-truth mask "
+            f"in field {label_field!r} or the mask manifest. Examples: {examples}. "
+            "Provide binary/indexed full-image masks via --mask-manifest; bounding boxes "
+            "or rendered segmentation previews are not ground-truth masks."
+        )
+    if instance_count == 0:
+        raise ValueError(f"FiftyOne field {label_field!r} contains no detections")
+    return instance_count
+
+
+def _ground_truth_mask(
+    detection,
+    sample_id: str,
+    detection_index: int,
+    mask_manifest: Dict[Tuple[str, int], Tuple[Path, Optional[int]]],
+    expected_shape: Tuple[int, int],
+) -> np.ndarray:
+    description = f"Ground-truth mask for sample {sample_id}, detection {detection_index}"
+    if detection.mask is not None:
+        return _as_binary_mask(detection.mask, expected_shape, description)
+
+    mask_path, mask_value = mask_manifest[(sample_id, detection_index)]
+    with Image.open(mask_path) as image:
+        mask = np.asarray(image)
+    if mask.ndim == 3 and mask.shape[-1] in (3, 4):
+        if not np.all(mask[..., :3] == mask[..., :1]):
+            raise ValueError(
+                f"Mask {mask_path} is color-coded; provide grayscale/indexed masks"
+            )
+        mask = mask[..., 0]
+    if mask.ndim != 2 or mask.shape != expected_shape:
+        raise ValueError(
+            f"Mask {mask_path} must have full image dimensions {expected_shape}; "
+            f"got {mask.shape}"
+        )
+    binary = mask == mask_value if mask_value is not None else mask > 0
+    if not np.any(binary):
+        raise ValueError(f"{description} is empty in {mask_path}")
+    return binary
+
+
+def evaluate_dataset(
+    dataset,
+    predictor,
+    device: torch.device,
+    label_field: str,
+    mask_manifest: Dict[Tuple[str, int], Tuple[Path, Optional[int]]],
+) -> list:
+    autocast = (
+        torch.autocast(device_type="cuda", dtype=torch.bfloat16)
+        if device.type == "cuda"
+        else nullcontext()
+    )
+    rows = []
+    with torch.inference_mode(), autocast:
+        for sample in dataset.iter_samples(progress=True):
+            with Image.open(sample.filepath) as source_image:
+                image = source_image.convert("RGB")
+                image_array = np.asarray(image)
+                height, width = image_array.shape[:2]
+
+            detections = _get_detections(sample, label_field)
+            if not detections:
+                continue
+            predictor.set_image(image_array)
+            for index, detection in enumerate(detections):
+                box = relative_box_to_xyxy(detection.bounding_box, width, height)
+                ground_truth = _ground_truth_mask(
+                    detection,
+                    sample.id,
+                    index,
+                    mask_manifest,
+                    (height, width),
+                )
+                masks, _, _ = predictor.predict(
+                    box=box,
+                    multimask_output=False,
+                    normalize_coords=False,
+                )
+                iou = binary_iou(masks[0], ground_truth)
+                rows.append(
+                    {
+                        "sample_id": sample.id,
+                        "detection_index": index,
+                        "label": detection.label or "",
+                        "x1": float(box[0]),
+                        "y1": float(box[1]),
+                        "x2": float(box[2]),
+                        "y2": float(box[3]),
+                        "iou": iou,
+                    }
+                )
+    if not rows:
+        raise ValueError("No mask predictions were evaluated")
+    return rows
+
+
+def run_dataset_experiment(
+    dataset,
+    device: torch.device,
+    label_field: str,
+    mask_manifest: Dict[Tuple[str, int], Tuple[Path, Optional[int]]],
+    sam2_config: str,
+    checkpoint: Path,
+) -> list:
+    """Build SAM 2, run box-prompt inference, and return per-instance IoU rows."""
+    from sam2.build_sam import build_sam2
+    from sam2.sam2_image_predictor import SAM2ImagePredictor
+
+    model = build_sam2(sam2_config, str(checkpoint), device=device)
+    predictor = SAM2ImagePredictor(model)
+    return evaluate_dataset(dataset, predictor, device, label_field, mask_manifest)
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(
+        description="Evaluate SAM 2 box prompts using per-instance mask IoU."
+    )
+    parser.add_argument(
+        "--dataset",
+        default="Voxel51/SLAKE",
+        help="Local FiftyOne dataset name or Hugging Face/FiftyOne Hub identifier",
+    )
+    parser.add_argument("--label-field", default="detections")
+    parser.add_argument(
+        "--mask-manifest",
+        type=Path,
+        help="CSV with sample_id,detection_index,mask_path[,mask_value] for missing masks",
+    )
+    parser.add_argument(
+        "--mask-root",
+        type=Path,
+        help="Base directory for relative mask paths (defaults to the mask CSV directory)",
+    )
+    parser.add_argument("--max-samples", type=int)
+    parser.add_argument(
+        "--sam2-config", default="sam2.1/sam2.1_hiera_t.yaml"
+    )
+    parser.add_argument(
+        "--checkpoint", default="checkpoints/sam2.1_hiera_tiny.pt"
+    )
+    parser.add_argument("--output-csv", type=Path, default=Path("box_prompt_iou.csv"))
+    args = parser.parse_args()
+    if args.max_samples is not None and args.max_samples <= 0:
+        parser.error("--max-samples must be positive")
+
+    mask_manifest = (
+        read_mask_manifest(args.mask_manifest, args.mask_root)
+        if args.mask_manifest
+        else {}
+    )
+    dataset = _load_fiftyone_dataset(args.dataset, args.max_samples)
+    instance_count = _preflight_masks(dataset, args.label_field, mask_manifest)
+
+    if torch.cuda.is_available():
+        device = torch.device("cuda")
+        if not torch.cuda.is_bf16_supported():
+            raise RuntimeError("CUDA is available, but this GPU does not support bfloat16 autocast")
+    elif torch.backends.mps.is_available():
+        device = torch.device("mps")
+    else:
+        device = torch.device("cpu")
+    print(f"Evaluating {instance_count} instances on {device}")
+
+    rows = run_dataset_experiment(
+        dataset,
+        device,
+        args.label_field,
+        mask_manifest,
+        args.sam2_config,
+        args.checkpoint,
+    )
+
+    args.output_csv.parent.mkdir(parents=True, exist_ok=True)
+    with args.output_csv.open("w", encoding="utf-8", newline="") as stream:
+        writer = csv.DictWriter(stream, fieldnames=list(rows[0]))
+        writer.writeheader()
+        writer.writerows(rows)
+    mean_iou = float(np.mean([row["iou"] for row in rows]))
+    print(f"Evaluated {len(rows)} instances; mean IoU: {mean_iou:.6f}")
+    print(f"Per-instance results: {args.output_csv.resolve()}")
+
+
 if __name__ == "__main__":
     main()
