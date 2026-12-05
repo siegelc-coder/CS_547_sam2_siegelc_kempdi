@@ -184,6 +184,144 @@ def _output_mask(
     return combined
 
 
+def _save_indexed_png(path: Path, mask: np.ndarray) -> None:
+    palette = [channel for value in range(256) for channel in (value, value, value)]
+    image = Image.frombytes("P", (mask.shape[1], mask.shape[0]), mask.tobytes())
+    image.putpalette(palette)
+    image.save(path)
+
+
+def convert_dataset(manifest: Path, output_dir: Path, source_root: Optional[Path] = None) -> None:
+    manifest = manifest.resolve()
+    source_root = (source_root or manifest.parent).resolve()
+    output_dir = output_dir.resolve()
+    grouped = _read_manifest(manifest, source_root)
+
+    if output_dir.exists() and any(output_dir.iterdir()):
+        raise FileExistsError(f"Output directory must be empty: {output_dir}")
+    output_dir.mkdir(parents=True, exist_ok=True)
+
+    for (split, sequence), frames in sorted(grouped.items()):
+        keys = set()
+        for rows in frames.values():
+            objects = _source_objects(rows)
+            if "__indexed_labels__" in objects:
+                source_mask = _load_mask(rows[0].mask)
+                keys.update(str(int(value)) for value in np.unique(source_mask) if value != 0)
+            else:
+                keys.update(objects)
+        if len(keys) > 255:
+            raise ValueError(
+                f"Sequence {sequence!r} in split {split!r} has {len(keys)} objects; "
+                "SAM 2's indexed PNG format supports at most 255 foreground objects per sequence"
+            )
+        object_ids = {key: index for index, key in enumerate(sorted(keys), start=1)}
+
+        split_root = output_dir / split
+        image_dir = split_root / "JPEGImages" / sequence
+        annotation_dir = split_root / "Annotations" / sequence
+        image_dir.mkdir(parents=True, exist_ok=True)
+        annotation_dir.mkdir(parents=True, exist_ok=True)
+
+        map_path = split_root / "object_id_map.csv"
+        map_exists = map_path.exists()
+        with map_path.open("a", encoding="utf-8", newline="") as map_stream:
+            map_writer = csv.writer(map_stream)
+            if not map_exists:
+                map_writer.writerow(["sequence", "source_object_id", "sam2_object_id"])
+            for source_id, sam2_id in object_ids.items():
+                map_writer.writerow([sequence, source_id, sam2_id])
+
+        frame_map_path = split_root / "frame_map.csv"
+        frame_map_exists = frame_map_path.exists()
+        with frame_map_path.open("a", encoding="utf-8", newline="") as map_stream:
+            map_writer = csv.writer(map_stream)
+            if not frame_map_exists:
+                map_writer.writerow(
+                    ["sequence", "source_frame", "sam2_frame", "source_image", "source_mask"]
+                )
+            for output_frame, (source_frame, rows) in enumerate(sorted(frames.items())):
+                output_name = f"{output_frame:05d}"
+                with Image.open(rows[0].image) as source_image:
+                    rgb_image = source_image.convert("RGB")
+                    image_size = rgb_image.size
+                    rgb_image.save(image_dir / f"{output_name}.jpg", quality=95)
+                mask = _output_mask(rows, object_ids, image_size)
+                _save_indexed_png(annotation_dir / f"{output_name}.png", mask)
+                map_writer.writerow(
+                    [
+                        sequence,
+                        source_frame,
+                        output_frame,
+                        rows[0].image,
+                        ";".join(str(row.mask) for row in rows),
+                    ]
+                )
+
+    for split in sorted({current_split for current_split, _ in grouped}):
+        split_root = output_dir / split
+        sequences = sorted(sequence for current_split, sequence in grouped if current_split == split)
+        (split_root / "file_list.txt").write_text(
+            "".join(f"{sequence}\n" for sequence in sequences), encoding="utf-8"
+        )
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(
+        description="Convert image/mask datasets to SAM 2's DAVIS-style PNG layout."
+    )
+    parser.add_argument("--manifest", type=Path, help="Input CSV manifest")
+    parser.add_argument(
+        "--output-dir", type=Path, help="New or empty output directory"
+    )
+    parser.add_argument(
+        "--source-root",
+        type=Path,
+        help="Base for relative image/mask paths (defaults to the manifest's directory)",
+    )
+    args = parser.parse_args()
+
+    manifest = args.manifest
+    output_dir = args.output_dir
+    if manifest is None and output_dir is None:
+        try:
+            import tkinter as tk
+            from tkinter import filedialog
+        except ImportError as error:
+            parser.error(
+                "Tkinter is unavailable. Pass --manifest and --output-dir; "
+                "see tools/README.md for the required CSV format."
+            )
+
+        root = tk.Tk()
+        root.withdraw()
+        try:
+            manifest_name = filedialog.askopenfilename(
+                title="Select the dataset CSV manifest",
+                filetypes=[("CSV files", "*.csv"), ("All files", "*.*")],
+            )
+            if not manifest_name:
+                parser.exit(0, "Dataset preparation cancelled: no manifest selected.\n")
+            output_name = filedialog.askdirectory(
+                title="Select a new or empty output directory",
+                mustexist=True,
+            )
+            if not output_name:
+                parser.exit(0, "Dataset preparation cancelled: no output folder selected.\n")
+        finally:
+            root.destroy()
+        manifest = Path(manifest_name)
+        output_dir = Path(output_name)
+    elif manifest is None or output_dir is None:
+        parser.error("Pass both --manifest and --output-dir, or omit both to use file dialogs.")
+    elif args.source_root is not None and not args.source_root.is_dir():
+        parser.error(f"Source root does not exist or is not a directory: {args.source_root}")
+
+    try:
+        convert_dataset(manifest, output_dir, args.source_root)
+    except (FileNotFoundError, FileExistsError, ValueError) as error:
+        parser.error(str(error))
+    print(f"Converted dataset written to {output_dir.resolve()}")
 
 
 if __name__ == "__main__":
