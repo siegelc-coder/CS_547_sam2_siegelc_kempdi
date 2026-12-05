@@ -122,6 +122,38 @@ class PrepareDatasetTests(unittest.TestCase):
         self.assertEqual(first[0, 1], second[0, 3])
         self.assertNotEqual(first[0, 0], first[0, 1])
 
+    def test_rejects_overlapping_different_objects(self):
+        self._write_image("frame.png")
+        self._write_mask("object_a.png", [[1, 0, 0, 0]] * 3)
+        self._write_mask("object_b.png", [[1, 0, 0, 0]] * 3)
+        manifest = self._write_manifest(
+            [
+                {
+                    "image": "frame.png",
+                    "mask": f"object_{obj}.png",
+                    "sequence": "clip",
+                    "object_id": obj,
+                }
+                for obj in ("a", "b")
+            ]
+        )
+
+        with self.assertRaisesRegex(ValueError, "Overlapping masks"):
+            convert_dataset(manifest, self.root / "converted")
+
+    def test_running_without_arguments_opens_manifest_picker(self):
+        with (
+            patch("tkinter.Tk") as tk_constructor,
+            patch("tkinter.filedialog.askopenfilename", return_value=""),
+            patch.object(sys, "argv", ["prepare_dataset.py"]),
+        ):
+            with self.assertRaises(SystemExit) as exit_info:
+                main()
+
+        self.assertEqual(exit_info.exception.code, 0)
+        tk_constructor.return_value.withdraw.assert_called_once()
+        tk_constructor.return_value.destroy.assert_called_once()
+
 
 if __name__ == "__main__":
     unittest.main()
