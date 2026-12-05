@@ -53,5 +53,40 @@ class PrepareDatasetTests(unittest.TestCase):
         Image.fromarray(np.asarray(values, dtype=np.uint8)).save(path)
         return path
 
+    def test_converts_indexed_masks_and_writes_sam2_layout(self):
+        self._write_image("frame_a.png")
+        self._write_mask(
+            "labels_a.png",
+            [[0, 0, 2, 2], [0, 3, 3, 2], [0, 0, 0, 0]],
+        )
+        manifest = self._write_manifest(
+            [
+                {
+                    "image": "frame_a.png",
+                    "mask": "labels_a.png",
+                    "split": "train",
+                    "sequence": "clip",
+                    "frame": "12",
+                }
+            ]
+        )
+
+        output = self.root / "converted"
+        convert_dataset(manifest, output)
+
+        image_path = output / "train" / "JPEGImages" / "clip" / "00000.jpg"
+        mask_path = output / "train" / "Annotations" / "clip" / "00000.png"
+        self.assertTrue(image_path.is_file())
+        with Image.open(mask_path) as converted_mask:
+            self.assertEqual(converted_mask.mode, "P")
+            mask = np.asarray(converted_mask)
+        self.assertEqual(set(np.unique(mask)), {0, 1, 2})
+        self.assertEqual(
+            (output / "train" / "file_list.txt").read_text(encoding="utf-8"),
+            "clip\n",
+        )
+        self.assertIn("12", (output / "train" / "frame_map.csv").read_text(encoding="utf-8"))
+
+   
 if __name__ == "__main__":
     unittest.main()
