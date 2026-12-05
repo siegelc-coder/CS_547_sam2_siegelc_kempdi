@@ -32,6 +32,10 @@ REQUIRED_PACKAGES = [
 ]
 
 EXTRA_PACKAGES = {
+    "experiments": [
+        "fiftyone>=1.4.0",
+        "huggingface_hub>=0.26.0",
+    ],
     "notebooks": [
         "matplotlib>=3.9.1",
         "jupyter>=1.0.0",
