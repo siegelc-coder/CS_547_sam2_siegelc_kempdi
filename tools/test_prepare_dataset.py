@@ -43,6 +43,15 @@ class PrepareDatasetTests(unittest.TestCase):
             writer.writerows(rows)
         return manifest
 
-    
+    def _write_image(self, name, color=(20, 40, 60)):
+        path = self.root / name
+        Image.new("RGB", (4, 3), color).save(path)
+        return path
+
+    def _write_mask(self, name, values):
+        path = self.root / name
+        Image.fromarray(np.asarray(values, dtype=np.uint8)).save(path)
+        return path
+
 if __name__ == "__main__":
     unittest.main()
