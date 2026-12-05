@@ -15,5 +15,34 @@ except ModuleNotFoundError as error:
         raise
     from tools.prepare_dataset import convert_dataset, main
 
+
+class PrepareDatasetTests(unittest.TestCase):
+    def setUp(self):
+        self.temp_dir = tempfile.TemporaryDirectory()
+        self.root = Path(self.temp_dir.name)
+
+    def tearDown(self):
+        self.temp_dir.cleanup()
+
+    def _write_manifest(self, rows):
+        manifest = self.root / "manifest.csv"
+        with manifest.open("w", newline="", encoding="utf-8") as stream:
+            writer = csv.DictWriter(
+                stream,
+                fieldnames=[
+                    "image",
+                    "mask",
+                    "split",
+                    "sequence",
+                    "frame",
+                    "object_id",
+                    "mask_value",
+                ],
+            )
+            writer.writeheader()
+            writer.writerows(rows)
+        return manifest
+
+    
 if __name__ == "__main__":
     unittest.main()
