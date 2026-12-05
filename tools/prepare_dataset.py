@@ -129,5 +129,62 @@ def _load_mask(path: Path) -> np.ndarray:
     return values
 
 
+def _source_objects(rows: List[ManifestRow]) -> Dict[str, List[Tuple[ManifestRow, Optional[int]]]]:
+    """Return source object keys mapped to masks (None means use all labels in the mask)."""
+    objects: Dict[str, List[Tuple[ManifestRow, Optional[int]]]] = {}
+    if rows[0].object_id is None and rows[0].mask_value is None:
+        objects["__indexed_labels__"] = [(rows[0], None)]
+        return objects
+
+    for row in rows:
+        if row.object_id is not None:
+            key = row.object_id
+        elif row.mask_value is not None:
+            key = str(row.mask_value)
+        else:
+            raise ValueError(f"Manifest line {row.line}: invalid mixed mask rows")
+        objects.setdefault(key, []).append((row, row.mask_value))
+    return objects
+
+
+def _output_mask(
+    rows: List[ManifestRow], object_ids: Dict[str, int], image_size: Tuple[int, int]
+) -> np.ndarray:
+    width, height = image_size
+    combined = np.zeros((height, width), dtype=np.uint8)
+    indexed_labels = rows[0].object_id is None and rows[0].mask_value is None
+
+    if indexed_labels:
+        values = _load_mask(rows[0].mask)
+        if values.shape != (height, width):
+            raise ValueError(f"Mask dimensions do not match image: {rows[0].mask}")
+        for value in np.unique(values):
+            if value == 0:
+                continue
+            source_key = str(int(value))
+            if source_key not in object_ids:
+                raise ValueError(f"No output ID assigned for label {source_key}")
+            combined[values == value] = object_ids[source_key]
+        return combined
+
+    for row in rows:
+        values = _load_mask(row.mask)
+        if values.shape != (height, width):
+            raise ValueError(f"Mask dimensions do not match image: {row.mask}")
+        selected = values == row.mask_value if row.mask_value is not None else values > 0
+        key = row.object_id if row.object_id is not None else str(row.mask_value)
+        output_id = object_ids[key]
+        occupied = (combined != 0) & selected & (combined != output_id)
+        if np.any(occupied):
+            raise ValueError(
+                f"Overlapping masks for different objects in sequence {row.sequence!r}, "
+                f"frame {row.frame}"
+            )
+        combined[selected] = output_id
+    return combined
+
+
+
+
 if __name__ == "__main__":
     main()
