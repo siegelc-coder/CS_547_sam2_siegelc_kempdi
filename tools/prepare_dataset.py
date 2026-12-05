@@ -1,6 +1,5 @@
 """Convert image/mask datasets into SAM 2's DAVIS-style PNG training layout."""
 
-
 import argparse
 import csv
 from dataclasses import dataclass
@@ -23,9 +22,11 @@ class ManifestRow:
     mask_value: Optional[int]
 
 
-def main():
-    
-    
+def _safe_name(value: str, field: str, line: int) -> str:
+    value = value.strip()
+    if not value or value in {".", ".."} or Path(value).name != value:
+        raise ValueError(f"Manifest line {line}: {field} must be a non-empty name, not a path")
+    return value
 
 if __name__ == "__main__":
     main()
