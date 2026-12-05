@@ -35,5 +35,23 @@ def dataset_helper(dataset_name: str, max_samples=None):
     return load_experiment_dataset(dataset_name, max_samples)
 
 
+def test_dataset(
+    dataset,
+    device: torch.device,
+    label_field: str,
+    mask_manifest,
+    sam2_config: str,
+    checkpoint: Path,
+):
+    """Run SAM 2 box prompts and return per-instance IoU results."""
+    return run_dataset_experiment(
+        dataset,
+        device,
+        label_field,
+        mask_manifest,
+        sam2_config,
+        checkpoint,
+    )
+
 if __name__ == "__main__":
     main()
