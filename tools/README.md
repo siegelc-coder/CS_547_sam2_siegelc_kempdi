@@ -2,6 +2,72 @@
 
 This directory provides toolkits for additional SAM 2 use cases.
 
+### Preparing a dataset
+
+`prepare_dataset.py` needs an image/mask CSV manifest. Run it from VS Code with
+no arguments to choose the manifest and an empty output folder in file dialogs,
+or pass paths directly:
+
+```powershell
+python tools\prepare_dataset.py --manifest .\my_data\manifest.csv --output-dir .\sam2_dataset
+```
+
+The manifest must have `image` and `mask` columns; paths are relative to the
+manifest folder by default. Optional columns include `split`, `sequence`,
+`frame`, `object_id`, and `mask_value`. The converter outputs SAM 2's
+`JPEGImages`/`Annotations` layout. For indexed masks, use one row per frame:
+
+```csv
+image,mask,split,sequence,frame
+images/00001.jpg,masks/00001.png,train,clip1,1
+images/00002.jpg,masks/00002.png,train,clip1,2
+```
+
+For separate binary masks per object, use one row per object and frame and add
+the same `object_id` across frames for that object. Use `--help` for all CLI
+options.
+
+### Box-prompt segmentation evaluation
+
+Install the optional FiftyOne/Hugging Face experiment dependencies with:
+
+```powershell
+python -m pip install -e ".[experiments]"
+```
+
+`test_sam.py` evaluates official `SAM2ImagePredictor` box prompts against
+per-object ground-truth masks in a FiftyOne dataset. It uses each detection's
+relative `[x, y, width, height]` box, converts it to pixel `[x1, y1, x2, y2]`,
+and writes per-instance IoU to CSV and the dataset-wide instance-mean IoU to
+stdout. CUDA inference uses `torch.inference_mode()` and bfloat16 autocast;
+other devices run without CUDA autocast.
+
+The evaluator reads masks from `Detection.mask` when present. Otherwise, supply
+a CSV with one full-resolution binary or indexed mask per detection:
+
+```csv
+sample_id,detection_index,mask_path,mask_value
+sample-id-from-fiftyone,0,masks/sample-id-from-fiftyone_0.png,
+sample-id-from-fiftyone,1,masks/sample-id-from-fiftyone_1.png,
+```
+
+`mask_path` is relative to the mask CSV unless `--mask-root` is given.
+`mask_value` is optional; when present, only that positive label value in the
+mask is treated as foreground. Run with:
+
+```powershell
+python tools\test_sam.py --dataset Voxel51/SLAKE --mask-manifest .\slake_masks.csv --output-csv .\slake_iou.csv
+```
+
+The script loads a local FiftyOne dataset if available, otherwise it loads the
+identifier from the Hugging Face/FiftyOne Hub. `--max-samples` can limit a
+smoke test. The currently published `Voxel51/SLAKE` samples contain relative
+bounding boxes but their detections have no per-object masks; the sample-level
+`segmentation.mask_path` is a rendered annotation preview, not a ground-truth
+mask. Evaluation therefore requires a separate true per-object mask manifest
+for SLAKE. The script fails clearly rather than treating boxes or previews as
+ground truth.
+
 ### Semi-supervised VOS inference
 
 The `vos_inference.py` script can be used to generate predictions for semi-supervised video object segmentation (VOS) evaluation on datasets such as [DAVIS](https://davischallenge.org/index.html), [MOSE](https://henghuiding.github.io/MOSE/) or the SA-V dataset.
