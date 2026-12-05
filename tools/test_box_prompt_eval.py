@@ -27,5 +27,12 @@ except ModuleNotFoundError as error:
     )
 
 
+class BoxPromptEvaluationTests(unittest.TestCase):
+    def test_converts_relative_xywh_box_to_pixel_xyxy(self):
+        box = relative_box_to_xyxy((0.25, 0.2, 0.5, 0.4), 200, 100)
+        np.testing.assert_allclose(box, [50, 20, 150, 60])
+
+
+
 if __name__ == "__main__":
     unittest.main()
