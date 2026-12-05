@@ -281,7 +281,7 @@ def main() -> None:
     )
     args = parser.parse_args()
 
-    manifest = args.manifest
+    manifest = args.manifest 
     output_dir = args.output_dir
     if manifest is None and output_dir is None:
         try:
@@ -325,4 +325,4 @@ def main() -> None:
 
 
 if __name__ == "__main__":
-    main()
+    main() 
