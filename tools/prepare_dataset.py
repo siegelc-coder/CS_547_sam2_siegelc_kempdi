@@ -29,13 +29,12 @@ def _safe_name(value: str, field: str, line: int) -> str:
         raise ValueError(f"Manifest line {line}: {field} must be a non-empty name, not a path")
     return value
 
-def _create_csv(sample_dir: Path, mask_dir: Path) -> str:
+def _create_csv(sample_dir: Path, mask_dir: Path) -> Path:
     output_path = 'slake_masks.csv'
     samples = [items for items in sample_dir.iterdir()] 
     masks = [masks for masks in sample_dir.iterdir()]
     index = [i for i in range(len(samples))]
-    header=[['image', 'index', 'mask']]
-    #header=[["sample_id", "detection_index", "mask_path"]]
+    header=[["sample_id", "detection_index", "mask_path"]]
     
     samples_mask = [list(cluster) for cluster in zip(samples, index, masks)]
     with open(output_path, mode='w', newline='', encoding='utf-8') as f:
@@ -45,7 +44,7 @@ def _create_csv(sample_dir: Path, mask_dir: Path) -> str:
     
     return output_path
 
-def _get_manifest_parts() -> str:
+def _get_manifest_parts() -> Path:
     try:
         import tkinter as tk
         from tkinter import filedialog
@@ -105,15 +104,15 @@ def _read_manifest(manifest: Path, source_root: Path) -> Dict[Tuple[str, str], D
     grouped: Dict[Tuple[str, str], Dict[int, List[ManifestRow]]] = {}
     with manifest.open("r", encoding="utf-8-sig", newline="") as stream:
         reader = csv.DictReader(stream)
-        required = {"image", "mask"}
+        required = {"sample_id", "mask_path"}
         if reader.fieldnames is None or not required.issubset(reader.fieldnames):
-            raise ValueError("Manifest must have at least 'image' and 'mask' columns")
+            raise ValueError("Manifest must have at least 'sample_id' and 'mask_path' columns")
 
         for line, raw in enumerate(reader, start=2):
-            image_value = (raw.get("image") or "").strip()
-            mask_value_path = (raw.get("mask") or "").strip()
+            image_value = (raw.get("sample_id") or "").strip()
+            mask_value_path = (raw.get("mask_path") or "").strip()
             if not image_value or not mask_value_path:
-                raise ValueError(f"Manifest line {line}: image and mask are required")
+                raise ValueError(f"Manifest line {line}: sample_id and mask_path are required")
 
             image_path = (source_root / image_value).resolve()
             mask_path = (source_root / mask_value_path).resolve()
