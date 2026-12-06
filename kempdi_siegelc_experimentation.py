@@ -15,7 +15,7 @@ from kempdi_siegelc_dataset_loader import (
 try:
     from tools.test_sam import _preflight_masks, run_dataset_experiment
 except ModuleNotFoundError:
-    from test_sam import _preflight_masks, run_dataset_experiment
+    from tools.test_sam import _preflight_masks, run_dataset_experiment
 
 
 def device_helper():

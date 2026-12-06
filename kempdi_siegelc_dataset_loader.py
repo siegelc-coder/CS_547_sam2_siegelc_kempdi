@@ -6,7 +6,7 @@ from typing import Optional
 try:
     from tools.test_sam import _load_fiftyone_dataset, read_mask_manifest
 except ModuleNotFoundError:
-    from test_sam import _load_fiftyone_dataset, read_mask_manifest
+    from tools.test_sam import _load_fiftyone_dataset, read_mask_manifest
 
 
 def load_experiment_dataset(name: str, max_samples: Optional[int] = None):
