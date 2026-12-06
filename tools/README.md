@@ -27,6 +27,10 @@ For separate binary masks per object, use one row per object and frame and add
 the same `object_id` across frames for that object. Use `--help` for all CLI
 options.
 
+If no manifest has been selected, you will be asked to provide the directory containing the samples
+as well as the directory containing the masks, and a manifest will be created for you in your current
+directory.
+
 ### Box-prompt segmentation evaluation
 
 Install the optional FiftyOne/Hugging Face experiment dependencies with:
