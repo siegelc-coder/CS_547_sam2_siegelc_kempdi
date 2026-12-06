@@ -28,6 +28,18 @@ def _safe_name(value: str, field: str, line: int) -> str:
         raise ValueError(f"Manifest line {line}: {field} must be a non-empty name, not a path")
     return value
 
+def _create_csv(sample_dir: Path, mask_dir: Path) -> None:
+    output_path = '../slake_mask.csv'
+    samples = [items.name for items in sample_dir.iterdir()] 
+    masks = [masks.name for masks in sample_dir.iterdir()]
+    header=[["image", "mask"]]
+    
+    samples_mask = [list(cluster) for cluster in zip(samples, masks)]
+    with open(output_path, mode='w', newline='', encoding='utf-8') as f:
+        writer = csv.writer(f, dialect='excel')
+        writer.writerows(header)
+        writer.writerows(samples_mask)
+    
 
 def _read_manifest(manifest: Path, source_root: Path) -> Dict[Tuple[str, str], Dict[int, List[ManifestRow]]]:
     grouped: Dict[Tuple[str, str], Dict[int, List[ManifestRow]]] = {}
