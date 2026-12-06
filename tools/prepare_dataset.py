@@ -29,73 +29,77 @@ def _safe_name(value: str, field: str, line: int) -> str:
         raise ValueError(f"Manifest line {line}: {field} must be a non-empty name, not a path")
     return value
 
-def _create_manifest() -> None:
-    parser = argparse.ArgumentParser(
-        description= "Create a .csv file for processing from the Voxel51/SLAKE dataset"
-    )
-    parser.add_argument("--slake-id-path", type=Path, help="Input folder containing SLAKE-IDs.")
-    parser.add_argument("--slake-mask-path", type=Path, help="Input folder containing SLAKE-Mask-IDs.")
-    args = parser.parse_args()
+def _create_csv(sample_dir: Path, mask_dir: Path) -> str:
+    output_path = 'slake_masks.csv'
+    samples = [items for items in sample_dir.iterdir()] 
+    masks = [masks for masks in sample_dir.iterdir()]
+    index = [i for i in range(len(samples))]
+    header=[['image', 'index', 'mask']]
+    #header=[["sample_id", "detection_index", "mask_path"]]
     
-    slake_id_path = args.slake_id_path
-    slake_mask_path = args.slake_mask_path
-    if slake_id_path is None and slake_mask_path is None:    
-        try:
-            import tkinter as tk
-            from tkinter import filedialog
-        except ImportError as error:
-            parser.error("Tkinter is unavailable. Pass --slake-id-path and --slake-mask-path; ")
-        
-        root = tk.Tk()
-        root.withdraw()
-        
-        try:
-            id_path_name = filedialog.askdirectory(
-                title="Select location of SLAKE-ID images.",
-                mustexist=True
-            )
-            
-            if not id_path_name:
-                parser.exit(0, "Dataset preparation cancelled: no directory selected.\n")
-            
-            if os.path.exists(id_path_name) and not os.path.isfile(id_path_name):
-                if not os.listdir(id_path_name):
-                    parser.exit(0, "Dataset preparation cancelled: empty directory.\n")
-            
-            directory = Path(id_path_name)
-            
-            for item in directory.iterdir():
-                if not item.is_file() or item.suffix.lower() != '.jpg':
-                    parser.exit(0, "Dataset preparation cancelled: directory improperly formatted. Ensure all items within the directory are .jpg only.\n")
-            
-            mask_path_name = filedialog.askdirectory(
-                title="Select location of SLAKE-Mask-IDS.",
-                mustexist=True
-            )
-            
-            if not mask_path_name:
-                parser.exit(0, "Dataset preparation cancelled: no directory selected.\n")
-            
-            if os.path.exists(mask_path_name) and not os.path.isfile(mask_path_name):
-                if not os.listdir(mask_path_name):
-                    parser.exit(0, "Dataset preparation canclled: empty directory.\n")
-            
-            directory = Path(mask_path_name)
-            
-            for item in directory.iterdir():
-                if not item.is_file() or item.suffix.lower() != '.png':
-                    parser.exit(0, "Dataset preparation cancelled: directory improperly formatted. Ensure all items within the directory are .png only.\n")
-        finally:
-            root.destroy()
-        sample_dir = Path(id_path_name)
-        mask_dir = Path(mask_path_name)
-    elif id_path_name is None or mask_path_name is None:
-        parser.error("Pass both --slake-id-path and --slake-mask-path, or omit both.")
+    samples_mask = [list(cluster) for cluster in zip(samples, index, masks)]
+    with open(output_path, mode='w', newline='', encoding='utf-8') as f:
+        writer = csv.writer(f, dialect='excel')
+        writer.writerows(header)
+        writer.writerows(samples_mask)
+    
+    return output_path
+
+def _get_manifest_parts() -> str:
+    try:
+        import tkinter as tk
+        from tkinter import filedialog
+        import sys
+    except ImportError as error:
+        sys.exit("Tkinter is not available. ")
+    
+    root = tk.Tk()
+    root.withdraw()
     
     try:
-        _create_csv(sample_dir=sample_dir, mask_dir=mask_dir)
+        id_path_name = filedialog.askdirectory(
+            title="Select location of SLAKE-ID images.",
+            mustexist=True
+        )
+        
+        if not id_path_name:
+            sys.exit("Dataset preparation cancelled: no directory selected.\n")
+        
+        if os.path.exists(id_path_name) and not os.path.isfile(id_path_name):
+            if not os.listdir(id_path_name):
+                sys.exit("Dataset preparation cancelled: empty directory.\n")
+        
+        directory = Path(id_path_name)
+        
+        for item in directory.iterdir():
+            if not item.is_file() or item.suffix.lower() != '.jpg':
+                sys.exit("Dataset preparation cancelled: directory improperly formatted. Ensure all items within the directory are .jpg only.\n")
+        
+        mask_path_name = filedialog.askdirectory(
+            title="Select location of SLAKE-Mask-IDS.",
+            mustexist=True
+        )
+        
+        if not mask_path_name:
+            sys.exit("Dataset preparation cancelled: no directory selected.\n")
+        
+        if os.path.exists(mask_path_name) and not os.path.isfile(mask_path_name):
+            if not os.listdir(mask_path_name):
+                sys.exit("Dataset preparation canclled: empty directory.\n")
+        
+        directory = Path(mask_path_name)
+        
+        for item in directory.iterdir():
+            if not item.is_file() or item.suffix.lower() != '.png':
+                sys.exit("Dataset preparation cancelled: directory improperly formatted. Ensure all items within the directory are .png only.\n")
+    finally:
+        root.destroy()
+    sample_dir = Path(id_path_name)
+    mask_dir = Path(mask_path_name)
+    try:
+        return _create_csv(sample_dir=sample_dir, mask_dir=mask_dir)
     except ValueError as error:
-        parser.error(str(error))    
+        sys.exit(str(error))    
 
 def _read_manifest(manifest: Path, source_root: Path) -> Dict[Tuple[str, str], Dict[int, List[ManifestRow]]]:
     grouped: Dict[Tuple[str, str], Dict[int, List[ManifestRow]]] = {}
@@ -369,7 +373,7 @@ def main() -> None:
                 filetypes=[("CSV files", "*.csv"), ("All files", "*.*")],
             )
             if not manifest_name:
-                parser.exit(0, "Dataset preparation cancelled: no manifest selected.\n")
+                manifest_name = _get_manifest_parts()
             output_name = filedialog.askdirectory(
                 title="Select a new or empty output directory",
                 mustexist=True,
