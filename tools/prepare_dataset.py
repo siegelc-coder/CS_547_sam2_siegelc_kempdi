@@ -6,6 +6,8 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Dict, List, Optional, Tuple
 import os
+import json
+import sys
 
 import numpy as np
 from PIL import Image
@@ -29,14 +31,42 @@ def _safe_name(value: str, field: str, line: int) -> str:
         raise ValueError(f"Manifest line {line}: {field} must be a non-empty name, not a path")
     return value
 
-def _create_csv(sample_dir: Path, mask_dir: Path) -> Path:
+def _create_csv(samples_dir: Path) -> str:
+    base_dir = Path(samples_dir).resolve()
     output_path = 'slake_masks.csv'
-    samples = [items for items in sample_dir.iterdir()] 
-    masks = [masks for masks in sample_dir.iterdir()]
-    index = [i for i in range(len(samples))]
-    header=[["sample_id", "detection_index", "mask_path"]]
+    samples_json = samples_dir / 'samples.json' 
+    try:
+        with open(samples_json, 'r', encoding='utf-8') as file:
+            samples_file = json.load(file)
+    except FileNotFoundError as error:
+        sys.exit(f"File {samples_json} not found")
     
-    samples_mask = [list(cluster) for cluster in zip(samples, index, masks)]
+    sample_ids = []
+    mask_paths = []
+    bounding_boxes = []
+    
+    
+    for sample in samples_file.get("samples", []):
+        sample_id = sample.get("filepath")
+        absolute_sample = str((base_dir / sample_id).resolve()) if sample_id else None
+        mask_path = (sample.get("segmentation") or {}).get("mask_path")
+        absolute_mask = str((base_dir / mask_path).resolve()) if mask_path else None
+        detections = (sample.get("detections") or {}).get("detections") or []
+        
+        if detections:
+            for detection in detections:
+                sample_ids.append(absolute_sample)
+                mask_paths.append(absolute_mask)
+                bounding_boxes.append(detection.get("bounding_box"))
+        else:
+            sample_ids.append(absolute_sample)
+            mask_paths.append(absolute_mask)
+            bounding_boxes.append(None)
+    
+    index = [i for i in range(len(sample_ids))]
+    header = [["sample_id", "detection_id", "mask_path", "detections"]]
+    samples_mask = [list(cluster) for cluster in zip(sample_ids, index, mask_paths, bounding_boxes)]
+    
     with open(output_path, mode='w', newline='', encoding='utf-8') as f:
         writer = csv.writer(f, dialect='excel')
         writer.writerows(header)
@@ -44,61 +74,50 @@ def _create_csv(sample_dir: Path, mask_dir: Path) -> Path:
     
     return output_path
 
-def _get_manifest_parts() -> Path:
-    try:
-        import tkinter as tk
-        from tkinter import filedialog
-        import sys
-    except ImportError as error:
-        sys.exit("Tkinter is not available. ")
+def _get_manifest_parts() -> str:
+    parser = argparse.ArgumentParser(
+    description= "Create a .csv file for processing from the Voxel51/SLAKE dataset")
+    parser.add_argument("--slake-json-path", type=Path, help="Input folder containing samples.json.")
+    args = parser.parse_args()
     
-    root = tk.Tk()
-    root.withdraw()
-    
+    slake_json_path = args.slake_json_path
+    if slake_json_path is None:    
+        try:
+            import tkinter as tk
+            from tkinter import filedialog
+        except ImportError as error:
+            parser.error("Tkinter is unavailable.")
+        
+        root = tk.Tk()
+        root.withdraw()
+        
+        try:
+            json_path_name = filedialog.askdirectory(
+                title="Select location of SLAKE-ID images.",
+                mustexist=True
+            )
+            
+            if not json_path_name:
+                parser.exit(0, "Dataset preparation cancelled: no directory selected.\n")
+            
+            if os.path.exists(json_path_name) and not os.path.isfile(json_path_name):
+                if not os.listdir(json_path_name):
+                    parser.exit(0, "Dataset preparation cancelled: empty directory.\n")
+            
+            directory = Path(json_path_name)
+            json_file = directory / "samples.json"
+            has_json = json_file.is_file()
+            
+            if not has_json:
+                parser.exit(0, "Dataset preparation cancelled: directory does not contain samples.json.\n")
+            
+        finally:
+            root.destroy()
+        sample_dir = Path(json_path_name)
     try:
-        id_path_name = filedialog.askdirectory(
-            title="Select location of SLAKE-ID images.",
-            mustexist=True
-        )
-        
-        if not id_path_name:
-            sys.exit("Dataset preparation cancelled: no directory selected.\n")
-        
-        if os.path.exists(id_path_name) and not os.path.isfile(id_path_name):
-            if not os.listdir(id_path_name):
-                sys.exit("Dataset preparation cancelled: empty directory.\n")
-        
-        directory = Path(id_path_name)
-        
-        for item in directory.iterdir():
-            if not item.is_file() or item.suffix.lower() != '.jpg':
-                sys.exit("Dataset preparation cancelled: directory improperly formatted. Ensure all items within the directory are .jpg only.\n")
-        
-        mask_path_name = filedialog.askdirectory(
-            title="Select location of SLAKE-Mask-IDS.",
-            mustexist=True
-        )
-        
-        if not mask_path_name:
-            sys.exit("Dataset preparation cancelled: no directory selected.\n")
-        
-        if os.path.exists(mask_path_name) and not os.path.isfile(mask_path_name):
-            if not os.listdir(mask_path_name):
-                sys.exit("Dataset preparation canclled: empty directory.\n")
-        
-        directory = Path(mask_path_name)
-        
-        for item in directory.iterdir():
-            if not item.is_file() or item.suffix.lower() != '.png':
-                sys.exit("Dataset preparation cancelled: directory improperly formatted. Ensure all items within the directory are .png only.\n")
-    finally:
-        root.destroy()
-    sample_dir = Path(id_path_name)
-    mask_dir = Path(mask_path_name)
-    try:
-        return _create_csv(sample_dir=sample_dir, mask_dir=mask_dir)
+        return _create_csv(samples_dir=sample_dir)
     except ValueError as error:
-        sys.exit(str(error))    
+        parser.error(str(error))   
 
 def _read_manifest(manifest: Path, source_root: Path) -> Dict[Tuple[str, str], Dict[int, List[ManifestRow]]]:
     grouped: Dict[Tuple[str, str], Dict[int, List[ManifestRow]]] = {}
@@ -373,6 +392,7 @@ def main() -> None:
             )
             if not manifest_name:
                 manifest_name = _get_manifest_parts()
+                print(manifest_name)
             output_name = filedialog.askdirectory(
                 title="Select a new or empty output directory",
                 mustexist=True,
@@ -381,6 +401,7 @@ def main() -> None:
                 parser.exit(0, "Dataset preparation cancelled: no output folder selected.\n")
         finally:
             root.destroy()
+        
         manifest = Path(manifest_name)
         output_dir = Path(output_name)
     elif manifest is None or output_dir is None:
