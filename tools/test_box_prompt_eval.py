@@ -10,6 +10,7 @@ import torch
 try:
     from test_sam import (
         _ground_truth_mask,
+        _preflight_masks,
         binary_iou,
         evaluate_dataset,
         read_mask_manifest,
@@ -20,6 +21,7 @@ except ModuleNotFoundError as error:
         raise
     from tools.test_sam import (
         _ground_truth_mask,
+        _preflight_masks,
         binary_iou,
         evaluate_dataset,
         read_mask_manifest,
@@ -100,6 +102,33 @@ class BoxPromptEvaluationTests(unittest.TestCase):
         np.testing.assert_allclose(predictor.box, [1, 1, 3, 2])
         self.assertFalse(predictor.normalize_coords)
         self.assertFalse(predictor.multimask_output)
+
+    def test_preflight_can_selectively_skip_unannotated_detections(self):
+        image_mask = np.zeros((2, 2), dtype=bool)
+        annotated = SimpleNamespace(mask=image_mask)
+        unannotated = SimpleNamespace(mask=None)
+        sample = SimpleNamespace(
+            id="sample-a",
+            get_field=lambda _: SimpleNamespace(
+                detections=[annotated, unannotated]
+            ),
+        )
+
+        class Dataset:
+            def iter_samples(self, progress=False):
+                return iter([sample])
+
+        self.assertEqual(
+            _preflight_masks(
+                Dataset(),
+                "detections",
+                {},
+                skip_unannotated=True,
+            ),
+            1,
+        )
+        with self.assertRaisesRegex(ValueError, "1 detections have no"):
+            _preflight_masks(Dataset(), "detections", {})
 
 
 if __name__ == "__main__":

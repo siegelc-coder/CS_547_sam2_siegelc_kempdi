@@ -69,7 +69,9 @@ def main() -> None:
     parser.add_argument("--mask-manifest", type=Path, required=True)
     parser.add_argument("--mask-root", type=Path)
     parser.add_argument("--max-samples", type=int)
-    parser.add_argument("--sam2-config", default="sam2.1/sam2.1_hiera_t.yaml")
+    parser.add_argument(
+        "--sam2-config", default="configs/sam2.1/sam2.1_hiera_t.yaml"
+    )
     parser.add_argument(
         "--checkpoint", default="checkpoints/sam2.1_hiera_tiny.pt"
     )
