@@ -63,7 +63,57 @@ class MaskManifestTemplateTests(unittest.TestCase):
             self.assertEqual(rows[0]["image_path"], str(image_path.resolve()))
             self.assertEqual(rows[0]["bbox_width"], "0.3")
 
-    
+    def test_manifest_uses_stable_hub_key_when_sample_id_changes(self):
+        with tempfile.TemporaryDirectory() as temp_dir:
+            root = Path(temp_dir)
+            mask_path = root / "mask.png"
+            Image.fromarray(np.array([[0, 7], [7, 0]], dtype=np.uint8)).save(
+                mask_path
+            )
+            manifest_path = root / "masks.csv"
+            manifest_path.write_text(
+                "sample_id,detection_index,mask_path,mask_value,hub_split,row_idx\n"
+                "old-temporary-id,0,mask.png,7,train,12\n",
+                encoding="utf-8",
+            )
+            masks = read_mask_manifest(manifest_path)
+            ground_truth = _ground_truth_mask(
+                SimpleNamespace(mask=None),
+                "new-temporary-id",
+                0,
+                masks,
+                (2, 2),
+                "hub-row:train:12",
+            )
+
+        np.testing.assert_array_equal(ground_truth, [[False, True], [True, False]])
+
+    def test_manifest_uses_image_path_when_hub_has_no_stable_row_fields(self):
+        with tempfile.TemporaryDirectory() as temp_dir:
+            root = Path(temp_dir)
+            mask_path = root / "mask.png"
+            source_image = root / "source.png"
+            Image.new("RGB", (2, 2)).save(source_image)
+            Image.fromarray(np.array([[0, 1], [1, 0]], dtype=np.uint8)).save(
+                mask_path
+            )
+            manifest_path = root / "masks.csv"
+            manifest_path.write_text(
+                "sample_id,detection_index,mask_path,mask_value,image_path\n"
+                f"old-temporary-id,0,mask.png,,{source_image.resolve()}\n",
+                encoding="utf-8",
+            )
+            masks = read_mask_manifest(manifest_path)
+            ground_truth = _ground_truth_mask(
+                SimpleNamespace(mask=None),
+                "new-temporary-id",
+                0,
+                masks,
+                (2, 2),
+                image_key=_image_path_key(str(source_image.resolve())),
+            )
+
+        np.testing.assert_array_equal(ground_truth, [[False, True], [True, False]])
 
 if __name__ == "__main__":
     unittest.main()
