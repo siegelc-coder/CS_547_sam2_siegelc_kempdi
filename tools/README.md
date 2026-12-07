@@ -65,12 +65,34 @@ python tools\test_sam.py --dataset Voxel51/SLAKE --mask-manifest .\slake_masks.c
 
 The script loads a local FiftyOne dataset if available, otherwise it loads the
 identifier from the Hugging Face/FiftyOne Hub. `--max-samples` can limit a
-smoke test. The currently published `Voxel51/SLAKE` samples contain relative
-bounding boxes but their detections have no per-object masks; the sample-level
-`segmentation.mask_path` is a rendered annotation preview, not a ground-truth
-mask. Evaluation therefore requires a separate true per-object mask manifest
-for SLAKE. The script fails clearly rather than treating boxes or previews as
-ground truth.
+smoke test. The `Voxel51/SLAKE` sample-level `segmentation.mask_path` is a rendered
+preview, not a usable ground-truth mask for this evaluator. The original
+[SLAKE release](https://huggingface.co/datasets/BoKelvin/SLAKE) includes
+semantic masks in `imgs.zip` and a pixel-value map in `mask.txt`. A semantic
+mask can be used only when its class matches the detection label; unmatched
+detections still need separate annotations.
+
+To create a row for each SLAKE detection, first generate an annotation template:
+
+```powershell
+python tools\create_mask_manifest.py --dataset Voxel51/SLAKE --max-samples 5 --output-csv .\experiments\slake_masks.csv --mask-dir .\experiments\slake_masks
+```
+
+Create one genuine full-resolution binary or indexed mask at each row's
+`mask_path`; the mask must match the dimensions of `image_path`. Use the
+`label` and relative bounding-box columns to identify the object. Leave
+`mask_value` empty for binary masks; for indexed masks, set it to the positive
+object label. `hub_split` and `row_idx` are used when available; `image_path`
+provides a stable fallback when Hub data lacks row identifiers. An already-loaded
+local dataset is matched by its FiftyOne sample IDs. If the manifest includes
+only the detections with genuine masks, pass `--skip-unannotated`; the reported
+mean then applies only to annotated detections:
+
+```powershell
+python tools\test_sam.py --dataset Voxel51/SLAKE --mask-manifest .\outputs\slake_official\official_masks.csv --max-samples 5 --skip-unannotated --output-csv .\outputs\slake_official\slake_iou.csv
+```
+
+Omit `--max-samples` from both commands to prepare and evaluate the full dataset.
 
 ### Semi-supervised VOS inference
 

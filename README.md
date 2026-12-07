@@ -36,40 +36,53 @@ python -c "import urllib.request; urllib.request.urlretrieve('https://dl.fbaipub
 
 ### Dataset for the new-dataset experiment
 
-The new-dataset experiment uses the `Voxel51/SLAKE` FiftyOne dataset. Install
-the experiment extras above, then run the dataset download or loading code
-through the project entry point. The published FiftyOne samples provide relative
-boxes but do not provide reliable per-object ground-truth masks.
+The new-dataset experiment uses the `Voxel51/SLAKE` FiftyOne dataset. Its
+sample-level `segmentation.mask_path` is a rendered preview, not a usable
+ground-truth mask for the box evaluation. The original [SLAKE release](https://huggingface.co/datasets/BoKelvin/SLAKE)
+includes semantic PNG masks in `imgs.zip` and a pixel-value map in `mask.txt`;
+the [project download page](https://www.med-vqa.com/slake/) also links the data.
+Generate an annotation template for a small subset:
 
-Create a mask manifest from the actual full-resolution SLAKE ground-truth masks:
-
-```csv
-sample_id,detection_index,mask_path,mask_value
-sample-id-from-fiftyone,0,masks/sample-id-from-fiftyone_0.png,
-sample-id-from-fiftyone,1,masks/sample-id-from-fiftyone_1.png,7
+```powershell
+python tools\create_mask_manifest.py `
+  --dataset Voxel51/SLAKE `
+  --max-samples 5 `
+  --output-csv .\experiments\slake_masks.csv `
+  --mask-dir .\experiments\slake_masks
 ```
 
-`mask_value` is optional. Omit it for binary masks; set it to extract one
-positive label from an indexed mask. `mask_path` is relative to the manifest
-unless `--mask-root` is provided.
+Create a genuine full-resolution binary or indexed mask at each CSV row's
+`mask_path`, using `image_path`, `label`, and the relative bounding-box columns
+to identify the object. Do not use the box itself, a rendered preview, or SAM's
+prediction as ground truth. Original semantic masks can be used when their
+class exactly matches the detection; not every box label has a corresponding
+pixel class. Use `--skip-unannotated` to evaluate only detections with genuine
+masks, and report that subset rather than implying full-dataset coverage.
+Leave `mask_value` empty for binary masks; for indexed masks, set it to the
+positive object label.
 
 ### Running the experiments
 
 Run the unit tests before an experiment:
 
 ```powershell
-python -m unittest tools.test_prepare_dataset tools.test_box_prompt_eval
+python -m unittest tools.test_prepare_dataset tools.test_box_prompt_eval tools.test_mask_manifest
 ```
 
-Run the new-dataset experiment with the SLAKE template:
+After filling in the masks, run the evaluation on the same subset used to
+create the template:
 
 ```powershell
-python kempdi_siegelc_experimentation.py `
-  --experiment new-dataset `
+python tools\test_sam.py `
   --dataset Voxel51/SLAKE `
-  --mask-manifest .\slake_masks.csv `
+  --mask-manifest .\experiments\slake_masks.csv `
+  --max-samples 5 `
   --output-csv .\experiments\new_dataset_iou.csv
 ```
+
+For the full dataset, omit `--max-samples` from both commands. The
+`kempdi_siegelc_experimentation.py` entry point is also available for labeling
+the run as `new-dataset` or `original`.
 
 For the original-experiment replication, replace `Voxel51/SLAKE` and
 `slake_masks.csv` with the benchmark named in the SAM 2 paper and that
