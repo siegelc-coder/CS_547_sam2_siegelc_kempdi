@@ -1,5 +1,91 @@
 # SAM 2: Segment Anything in Images and Videos
 
+## CS 547 class project
+
+This repository is a fork created for a CS 547 class project at SUNY Polytechnic.
+Team members:
+
+- Christopher Siegel
+- Demetrius Kemp
+
+The project adds SAM 2 dataset preparation and box-prompt evaluation utilities,
+including a CSV-backed manifest for full-resolution ground-truth masks, a
+FiftyOne/Hugging Face dataset loader, explicit overlap and mask validation,
+unit tests, and a runnable experiment entry point. It also documents the
+existing DAVIS, MOSE, SA-V, LVOS, and YouTube-VOS video inference workflows.
+
+### Project setup
+
+Python 3.10 or newer is required. Create an environment and install SAM 2 plus
+the optional experiment dependencies:
+
+```powershell
+python -m venv .venv
+.venv\Scripts\Activate.ps1
+python -m pip install -e ".[experiments]"
+```
+
+Use a CUDA build for GPU inference when available. See [INSTALL.md](INSTALL.md)
+for CUDA and custom-extension prerequisites. Download the tiny SAM 2.1
+checkpoint used by the smoke-test commands:
+
+```powershell
+python -m pip install requests
+python -c "import urllib.request; urllib.request.urlretrieve('https://dl.fbaipublicfiles.com/segment_anything_2/092824/sam2.1_hiera_tiny.pt','checkpoints/sam2.1_hiera_tiny.pt')"
+```
+
+### Dataset for the new-dataset experiment
+
+The new-dataset experiment uses the `Voxel51/SLAKE` FiftyOne dataset. Install
+the experiment extras above, then run the dataset download or loading code
+through the project entry point. The published FiftyOne samples provide relative
+boxes but do not provide reliable per-object ground-truth masks.
+
+Create a mask manifest from the actual full-resolution SLAKE ground-truth masks:
+
+```csv
+sample_id,detection_index,mask_path,mask_value
+sample-id-from-fiftyone,0,masks/sample-id-from-fiftyone_0.png,
+sample-id-from-fiftyone,1,masks/sample-id-from-fiftyone_1.png,7
+```
+
+`mask_value` is optional. Omit it for binary masks; set it to extract one
+positive label from an indexed mask. `mask_path` is relative to the manifest
+unless `--mask-root` is provided.
+
+### Running the experiments
+
+Run the unit tests before an experiment:
+
+```powershell
+python -m unittest tools.test_prepare_dataset tools.test_box_prompt_eval
+```
+
+Run the new-dataset experiment with the SLAKE template:
+
+```powershell
+python kempdi_siegelc_experimentation.py `
+  --experiment new-dataset `
+  --dataset Voxel51/SLAKE `
+  --mask-manifest .\slake_masks.csv `
+  --output-csv .\experiments\new_dataset_iou.csv
+```
+
+For the original-experiment replication, replace `Voxel51/SLAKE` and
+`slake_masks.csv` with the benchmark named in the SAM 2 paper and that
+benchmark's per-object ground-truth masks. Use `--experiment original` and
+the matching FiftyOne detections field. The existing `tools\vos_inference.py`
+command is also available for official DAVIS/MOSE/SA-V-style video layouts,
+as described in [tools/README.md](tools/README.md).
+
+Both experiment commands require the corresponding ground-truth mask manifest.
+The per-instance CSV and printed mean IoU are the experiment artifacts.
+Bounding boxes and rendered segmentation previews are not accepted as
+ground-truth masks.
+
+The existing video inference replication command is documented in
+[tools/README.md](tools/README.md).
+
 **[AI at Meta, FAIR](https://ai.meta.com/research/)**
 
 [Nikhila Ravi](https://nikhilaravi.com/), [Valentin Gabeur](https://gabeur.github.io/), [Yuan-Ting Hu](https://scholar.google.com/citations?user=E8DVVYQAAAAJ&hl=en), [Ronghang Hu](https://ronghanghu.com/), [Chaitanya Ryali](https://scholar.google.com/citations?user=4LWx24UAAAAJ&hl=en), [Tengyu Ma](https://scholar.google.com/citations?user=VeTSl0wAAAAJ&hl=en), [Haitham Khedr](https://hkhedr.com/), [Roman Rädle](https://scholar.google.de/citations?user=Tpt57v0AAAAJ&hl=en), [Chloe Rolland](https://scholar.google.com/citations?hl=fr&user=n-SnMhoAAAAJ), [Laura Gustafson](https://scholar.google.com/citations?user=c8IpF9gAAAAJ&hl=en), [Eric Mintun](https://ericmintun.github.io/), [Junting Pan](https://junting.github.io/), [Kalyan Vasudev Alwala](https://scholar.google.co.in/citations?user=m34oaWEAAAAJ&hl=en), [Nicolas Carion](https://www.nicolascarion.com/), [Chao-Yuan Wu](https://chaoyuan.org/), [Ross Girshick](https://www.rossgirshick.info/), [Piotr Dollár](https://pdollar.github.io/), [Christoph Feichtenhofer](https://feichtenhofer.github.io/)
