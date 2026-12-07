@@ -115,5 +115,24 @@ class MaskManifestTemplateTests(unittest.TestCase):
 
         np.testing.assert_array_equal(ground_truth, [[False, True], [True, False]])
 
+    def test_template_does_not_overwrite_existing_annotations(self):
+        with tempfile.TemporaryDirectory() as temp_dir:
+            root = Path(temp_dir)
+            output_csv = root / "slake_masks.csv"
+            output_csv.write_text("existing annotations", encoding="utf-8")
+
+            class Dataset:
+                def iter_samples(self, progress=False):
+                    return iter([])
+
+            with self.assertRaisesRegex(FileExistsError, "Refusing to overwrite"):
+                write_mask_manifest_template(
+                    Dataset(), output_csv, root / "masks"
+                )
+            self.assertEqual(
+                output_csv.read_text(encoding="utf-8"), "existing annotations"
+            )
+
+
 if __name__ == "__main__":
     unittest.main()
