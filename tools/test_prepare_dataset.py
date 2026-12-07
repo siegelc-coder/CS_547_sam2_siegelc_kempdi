@@ -129,7 +129,7 @@ class PrepareDatasetTests(unittest.TestCase):
         manifest = self._write_manifest(
             [
                 {
-                    "image": "frame.png",
+                    "sample_id": "frame.jpg",
                     "mask": f"object_{obj}.png",
                     "sequence": "clip",
                     "object_id": obj,
@@ -141,7 +141,7 @@ class PrepareDatasetTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "Overlapping masks"):
             convert_dataset(manifest, self.root / "converted")
 
-    def test_running_without_arguments_opens_manifest_picker(self):
+    def test_running_without_arguments_opens_manifest_picker(self):    
         with (
             patch("tkinter.Tk") as tk_constructor,
             patch("tkinter.filedialog.askopenfilename", return_value=""),
@@ -151,6 +151,8 @@ class PrepareDatasetTests(unittest.TestCase):
                 main()
 
         self.assertEqual(exit_info.exception.code, 0)
+        
+        
         tk_constructor.return_value.withdraw.assert_called_once()
         tk_constructor.return_value.destroy.assert_called_once()
 
