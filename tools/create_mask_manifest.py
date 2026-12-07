@@ -75,5 +75,41 @@ def write_mask_manifest_template(
                 }
             )
 
+    if not rows:
+        raise ValueError(f"No detections found in FiftyOne field {label_field!r}")
+
+    with output_csv.open("x", encoding="utf-8", newline="") as stream:
+        writer = csv.DictWriter(stream, fieldnames=fields)
+        writer.writeheader()
+        writer.writerows(rows)
+    return len(rows)
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(
+        description="Create an annotation template for per-detection mask files."
+    )
+    parser.add_argument("--dataset", default="Voxel51/SLAKE")
+    parser.add_argument("--label-field", default="detections")
+    parser.add_argument("--max-samples", type=int)
+    parser.add_argument(
+        "--output-csv", type=Path, default=Path("experiments/slake_masks.csv")
+    )
+    parser.add_argument(
+        "--mask-dir", type=Path, default=Path("experiments/slake_masks")
+    )
+    args = parser.parse_args()
+    if args.max_samples is not None and args.max_samples <= 0:
+        parser.error("--max-samples must be positive")
+
+    dataset = _load_fiftyone_dataset(args.dataset, args.max_samples)
+    count = write_mask_manifest_template(
+        dataset, args.output_csv, args.mask_dir, args.label_field
+    )
+    print(f"Wrote {count} mask annotation rows to {args.output_csv.resolve()}")
+    print(f"Save one full-resolution mask per row under {args.mask_dir.resolve()}")
+    print("Fill mask_value only when the PNG is an indexed mask.")
+
+
 if __name__ == "__main__":
     main()
